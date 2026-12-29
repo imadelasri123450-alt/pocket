@@ -35,8 +35,8 @@ nav{display:flex;gap:8px}
 label{display:flex;justify-content:space-between;padding:12px 0}
 label input{width:26px;min-height:26px;margin:0}
 a{color:var(--acc)}
-.err{color:var(--err);font-size:.9rem;margin-top:6px;font-weight:600}
-.ok{color:var(--ok);font-size:.9rem;margin-top:6px;font-weight:600}
+.err{color:var(--err);font-size:.9rem;margin-top:8px;font-weight:600}
+.ok{color:var(--ok);font-size:.9rem;margin-top:8px;font-weight:600}
 .sep{text-align:center;color:var(--mute);margin:14px 0 4px;font-size:.9rem}
 .hq .pocket{box-shadow:0 14px 30px #14213d55}
 .hq progress{filter:drop-shadow(0 0 4px #f2a33a88)}
@@ -52,8 +52,8 @@ a{color:var(--acc)}
 const GOOGLE_CLIENT_ID = '';
 const APPLE_CLIENT_ID  = '';
 
-const KEY = 'pocketchof_v3';
-const ACC_KEY = 'pocketchof_accounts';
+const KEY = 'pocketchof_v4';
+const ACC_KEY = 'pocketchof_accounts_v4';
 
 let S = { user: null, email: null, os: /iPhone|iPad/.test(navigator.userAgent) ? 'ios' : 'and', mode: null, goals: [], dark: false, hq: true, sound: true, cash: { DH: 0, USD: 0 } };
 let accounts = {};
@@ -65,6 +65,7 @@ S.cash = S.cash || { DH: 0, USD: 0 };
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const validEmail = e => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e);
 function save(){ try { localStorage.setItem(KEY, JSON.stringify(S)); localStorage.setItem(ACC_KEY, JSON.stringify(accounts)); } catch(e){} }
 function beep(f=660){ if(!S.sound) return; try { ac=ac||new AudioContext(); const o=ac.createOscillator(), g=ac.createGain(); o.frequency.value=f; g.gain.setValueAtTime(.12,ac.currentTime); g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+.25); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime+.25); } catch(e){} }
 let tt; function toast(m){ $('toast').textContent = m; clearTimeout(tt); tt = setTimeout(() => $('toast').textContent = '', 4000); }
@@ -81,19 +82,59 @@ function setAuthTab(t){ authTab = t; authMsg = ''; authOk = false; render(); }
 function handleAuth(){
   const email = ($('authEmail').value || '').trim().toLowerCase();
   const pass  = ($('authPass').value || '');
-  if(!email || !email.includes('@')) { authMsg = 'Please enter a valid email address.'; authOk = false; return render(); }
-  if(pass.length < 4) { authMsg = 'Password must be at least 4 characters.'; authOk = false; return render(); }
+
+  if(!validEmail(email)){
+    authMsg = 'Please enter a valid email address.';
+    authOk = false;
+    beep(240);
+    return render();
+  }
+  if(!pass || pass.length < 4){
+    authMsg = 'Password must be at least 4 characters.';
+    authOk = false;
+    beep(240);
+    return render();
+  }
 
   if(authTab === 'signup'){
-    if(accounts[email]) { authMsg = 'Account already exists. Please sign in.'; authOk = false; return render(); }
+    if(accounts[email]){
+      authMsg = 'This email already has an account. Switch to Sign in.';
+      authOk = false;
+      beep(240);
+      return render();
+    }
     accounts[email] = { pass, name: email.split('@')[0] };
-    S.user = accounts[email].name; S.email = email; S.mode = 'web';
-    beep(880); save(); toast('Account created successfully!'); render(); remind();
+    S.user = accounts[email].name;
+    S.email = email;
+    S.mode = 'web';
+    authMsg = '';
+    beep(880);
+    save();
+    render();
+    toast('Account created. Welcome to Pocket!');
+    remind();
   } else {
-    if(!accounts[email]) { authMsg = 'Wrong email: account not found.'; authOk = false; return render(); }
-    if(accounts[email].pass !== pass) { authMsg = 'Wrong password. Please try again.'; authOk = false; return render(); }
-    S.user = accounts[email].name; S.email = email; S.mode = 'web';
-    beep(880); save(); toast('Signed in successfully!'); render(); remind();
+    if(!accounts[email]){
+      authMsg = 'Wrong email: no account found with this email.';
+      authOk = false;
+      beep(240);
+      return render();
+    }
+    if(accounts[email].pass !== pass){
+      authMsg = 'Wrong password. Access denied.';
+      authOk = false;
+      beep(240);
+      return render();
+    }
+    S.user = accounts[email].name;
+    S.email = email;
+    S.mode = 'web';
+    authMsg = '';
+    beep(880);
+    save();
+    render();
+    toast('Signed in.');
+    remind();
   }
 }
 
@@ -102,22 +143,20 @@ function loginGoogle(){
     google.accounts.id.prompt();
   } else {
     window.open('https://accounts.google.com/', '_blank');
-    toast('Add GOOGLE_CLIENT_ID in index.html for automatic sign-in.');
+    toast('Add GOOGLE_CLIENT_ID in index.html for automatic Google sign-in.');
   }
 }
 
 function loginApple(){
   if(APPLE_CLIENT_ID && window.AppleID){
-    AppleID.auth.signIn().then(res => {
+    AppleID.auth.signIn().then(() => {
       S.user = 'Apple User'; S.mode = 'web'; beep(880); save(); render();
     }).catch(() => toast('Apple sign-in cancelled.'));
   } else {
     window.open('https://appleid.apple.com/', '_blank');
-    toast('Add APPLE_CLIENT_ID in index.html for automatic sign-in.');
+    toast('Add APPLE_CLIENT_ID in index.html for automatic Apple sign-in.');
   }
 }
-
-function guest(){ S.user = 'Guest'; S.mode = 'web'; beep(); save(); render(); }
 
 function render(){
   document.documentElement.dataset.theme = S.dark ? 'dark' : 'light';
@@ -141,7 +180,6 @@ function render(){
         <div id="gbtn"></div>
         ${GOOGLE_CLIENT_ID ? '' : `<button class="google" onclick="loginGoogle()">Continue with Google</button>`}
         <button class="apple" onclick="loginApple()">Continue with Apple</button>
-        <button class="alt" onclick="guest()">Skip & test Pocket now</button>
       </div>`;
     googleButton();
     return;
@@ -151,7 +189,7 @@ function render(){
 
   if(view === 'set'){
     h += `<h2>Settings</h2><div class="card">
-      <p style="margin-bottom:8px">Signed in as: <strong>${esc(S.user)}</strong></p>
+      <p style="margin-bottom:8px">Signed in as: <strong>${esc(S.email || S.user)}</strong></p>
       ${[['dark','Dark screen'],['hq','High quality effects'],['sound','Sound']].map(([k,n])=>`<label>${n}<input type="checkbox" ${S[k]?'checked':''} onchange="flip('${k}')"></label>`).join('')}
     </div>
     <button class="alt" onclick="out()">Sign out</button>`;
