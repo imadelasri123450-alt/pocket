@@ -4,9 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Pocket Chof</title>
-<meta name="claude:search" content="Pocket is a savings goal tracker. Pick an item, its price, store and date, add money, and get an in-app alert when you have enough. It has Android and iOS looks, light and dark mode and sounds.">
 <style>
-:root{--bg:#eef2f8;--card:#fff;--ink:#14213d;--mute:#5b6785;--denim:#24457a;--stitch:#f2a33a;--acc:#24457a;--r:20px;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+:root{--bg:#eef2f8;--card:#fff;--ink:#14213d;--mute:#5b6785;--denim:#24457a;--stitch:#f2a33a;--acc:#24457a;--err:#c62828;--ok:#2e7d32;--r:20px;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 :root[data-theme=dark]{--bg:#0d1526;--card:#18233b;--ink:#eef2fb;--mute:#a3afcb;--acc:#8fb4ff;color-scheme:dark}
 *{box-sizing:border-box;margin:0}
 body{background:var(--bg);color:var(--ink);font:16px/1.45 Roboto,system-ui,sans-serif}
@@ -15,11 +14,13 @@ main{max-width:460px;margin:auto;padding:24px 16px 40px}
 h1{font-size:2rem;line-height:1.15;margin-bottom:8px}h2{font-size:1.15rem;margin:22px 0 10px}
 p{color:var(--mute)}
 .card{background:var(--card);border-radius:var(--r);padding:16px;margin-top:12px}
-select{font:inherit;width:100%;min-height:48px;margin-top:8px;padding:0 10px;border-radius:var(--r);background:var(--bg);color:var(--ink)}
+select{font:inherit;width:100%;min-height:48px;margin-top:8px;padding:0 10px;border-radius:var(--r);background:var(--bg);color:var(--ink);border:1px solid #8893ad66}
 .pocket button.plus{display:block;width:56px;height:56px;margin:12px auto 0;border-radius:50%;background:var(--stitch);color:#14213d;font-size:2rem;line-height:1}
 button,input{font:inherit;border-radius:var(--r);min-height:48px;width:100%}
 button{border:0;background:var(--denim);color:#fff;margin-top:10px;font-weight:600;cursor:pointer}
 button.alt{background:transparent;color:var(--acc);border:1.5px solid var(--acc)}
+button.apple{background:#000;color:#fff}
+button.google{background:#fff;color:#14213d;border:1.5px solid #dadce0}
 .and button{border-radius:28px}.ios button{font-weight:500}
 input{background:var(--bg);color:var(--ink);border:1px solid #8893ad66;padding:0 14px;margin-top:8px}
 :focus-visible{outline:3px solid var(--stitch);outline-offset:2px}
@@ -34,6 +35,9 @@ nav{display:flex;gap:8px}
 label{display:flex;justify-content:space-between;padding:12px 0}
 label input{width:26px;min-height:26px;margin:0}
 a{color:var(--acc)}
+.err{color:var(--err);font-size:.9rem;margin-top:6px;font-weight:600}
+.ok{color:var(--ok);font-size:.9rem;margin-top:6px;font-weight:600}
+.sep{text-align:center;color:var(--mute);margin:14px 0 4px;font-size:.9rem}
 .hq .pocket{box-shadow:0 14px 30px #14213d55}
 .hq progress{filter:drop-shadow(0 0 4px #f2a33a88)}
 #toast{position:fixed;left:16px;right:16px;bottom:0;margin-bottom:calc(16px + env(safe-area-inset-bottom,0px));background:var(--stitch);color:#14213d;padding:14px;border-radius:14px;font-weight:600;text-align:center}
@@ -44,55 +48,183 @@ a{color:var(--acc)}
 <main id="app"></main>
 <div id="toast" role="status"></div>
 <script>
-// Paste your Google OAuth Client ID here (it is public, not a secret).
-const GOOGLE_CLIENT_ID='';
-const KEY='pocketchof';
-let S={user:null,os:'and',mode:null,goals:[],dark:false,hq:true,sound:true};
-try{Object.assign(S,JSON.parse(localStorage.getItem(KEY))||{})}catch(e){}
-let view='home',pick=null,ac,plus=false;
-S.cash=S.cash||{DH:S.goals.reduce((t,g)=>t+g.saved,0),USD:0};
-function openPlus(){plus=!plus;beep();render()}
-function setCash(){const t=$('cash').value,v=+t,c=$('cur').value;if(t===''||!(v>=0))return toast('Enter how much money you have.');S.cash[c]=v;plus=false;beep(880);save();render();toast('Pocket updated.')}
-const $=id=>document.getElementById(id);
-const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
-function beep(f=660){if(!S.sound)return;try{ac=ac||new AudioContext();const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f;g.gain.setValueAtTime(.12,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+.25);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+.25)}catch(e){}}
-let tt;function toast(m){$('toast').textContent=m;clearTimeout(tt);tt=setTimeout(()=>$('toast').textContent='',4000)}
+// Paste your real Client IDs here when you create them in Google Cloud / Apple Developer:
+const GOOGLE_CLIENT_ID = '';
+const APPLE_CLIENT_ID  = '';
+
+const KEY = 'pocketchof_v3';
+const ACC_KEY = 'pocketchof_accounts';
+
+let S = { user: null, email: null, os: /iPhone|iPad/.test(navigator.userAgent) ? 'ios' : 'and', mode: null, goals: [], dark: false, hq: true, sound: true, cash: { DH: 0, USD: 0 } };
+let accounts = {};
+try { Object.assign(S, JSON.parse(localStorage.getItem(KEY)) || {}); } catch(e){}
+try { accounts = JSON.parse(localStorage.getItem(ACC_KEY)) || {}; } catch(e){}
+
+let view = 'home', authTab = 'signin', authMsg = '', authOk = false, pick = null, ac, plus = false;
+S.cash = S.cash || { DH: 0, USD: 0 };
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function save(){ try { localStorage.setItem(KEY, JSON.stringify(S)); localStorage.setItem(ACC_KEY, JSON.stringify(accounts)); } catch(e){} }
+function beep(f=660){ if(!S.sound) return; try { ac=ac||new AudioContext(); const o=ac.createOscillator(), g=ac.createGain(); o.frequency.value=f; g.gain.setValueAtTime(.12,ac.currentTime); g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+.25); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime+.25); } catch(e){} }
+let tt; function toast(m){ $('toast').textContent = m; clearTimeout(tt); tt = setTimeout(() => $('toast').textContent = '', 4000); }
+
+function openPlus(){ plus = !plus; beep(); render(); }
+function setCash(){
+  const t = $('cash').value, v = +t, c = $('cur').value;
+  if(t === '' || !(v >= 0)) return toast('Enter how much money you have.');
+  S.cash[c] = v; plus = false; beep(880); save(); render(); toast('Pocket updated.');
+}
+
+function setAuthTab(t){ authTab = t; authMsg = ''; authOk = false; render(); }
+
+function handleAuth(){
+  const email = ($('authEmail').value || '').trim().toLowerCase();
+  const pass  = ($('authPass').value || '');
+  if(!email || !email.includes('@')) { authMsg = 'Please enter a valid email address.'; authOk = false; return render(); }
+  if(pass.length < 4) { authMsg = 'Password must be at least 4 characters.'; authOk = false; return render(); }
+
+  if(authTab === 'signup'){
+    if(accounts[email]) { authMsg = 'Account already exists. Please sign in.'; authOk = false; return render(); }
+    accounts[email] = { pass, name: email.split('@')[0] };
+    S.user = accounts[email].name; S.email = email; S.mode = 'web';
+    beep(880); save(); toast('Account created successfully!'); render(); remind();
+  } else {
+    if(!accounts[email]) { authMsg = 'Wrong email: account not found.'; authOk = false; return render(); }
+    if(accounts[email].pass !== pass) { authMsg = 'Wrong password. Please try again.'; authOk = false; return render(); }
+    S.user = accounts[email].name; S.email = email; S.mode = 'web';
+    beep(880); save(); toast('Signed in successfully!'); render(); remind();
+  }
+}
+
+function loginGoogle(){
+  if(GOOGLE_CLIENT_ID && window.google){
+    google.accounts.id.prompt();
+  } else {
+    window.open('https://accounts.google.com/', '_blank');
+    toast('Add GOOGLE_CLIENT_ID in index.html for automatic sign-in.');
+  }
+}
+
+function loginApple(){
+  if(APPLE_CLIENT_ID && window.AppleID){
+    AppleID.auth.signIn().then(res => {
+      S.user = 'Apple User'; S.mode = 'web'; beep(880); save(); render();
+    }).catch(() => toast('Apple sign-in cancelled.'));
+  } else {
+    window.open('https://appleid.apple.com/', '_blank');
+    toast('Add APPLE_CLIENT_ID in index.html for automatic sign-in.');
+  }
+}
+
+function guest(){ S.user = 'Guest'; S.mode = 'web'; beep(); save(); render(); }
+
 function render(){
-document.documentElement.dataset.theme=S.dark?'dark':'light';
-document.body.className=S.os+(S.hq?' hq':'');
-const a=$('app');
-if(!S.user){a.innerHTML=`<h1>Pocket</h1><p>Save for the thing you want. We remember it for you.</p><div class="card"><h2 style="margin-top:0">Sign in</h2><div id="gbtn"></div>${GOOGLE_CLIENT_ID?'':'<p>Google sign-in is not set up yet.</p>'}</div>`;googleButton();return}
-if(!S.mode){a.innerHTML=`<h1>Hello, ${esc(S.user)}</h1><p>How do you want to use Pocket?</p>
-<button onclick="mode('web')">Use the website</button><button class="alt" onclick="toast('The ${S.os==='ios'?'iPhone app':'Android APK'} is coming soon. Use the website for now.')">${S.os==='ios'?'Get the iPhone app':'Get the APK'}</button>`;return}
-const total=S.goals.reduce((t,g)=>t+g.saved,0);
-let h=`<nav><button class="${view==='home'?'':'alt'}" onclick="go('home')">My pocket</button><button class="${view==='set'?'':'alt'}" onclick="go('set')">Settings</button></nav>`;
-if(view==='set'){h+=`<h2>Settings</h2><div class="card">
-${[['dark','Dark screen'],['hq','High quality effects'],['sound','Sound']].map(([k,n])=>`<label>${n}<input type="checkbox" ${S[k]?'checked':''} onchange="flip('${k}')"></label>`).join('')}</div>
-<button class="alt" onclick="out()">Sign out</button>`}
-else{h+=`<div class="pocket"><div>In your pocket<b>${S.cash.DH.toLocaleString('en-US')} DH</b>${S.cash.USD?`<b>$${S.cash.USD.toLocaleString('en-US')}</b>`:''}<button class="plus" aria-label="Enter your money" aria-expanded="${plus}" onclick="openPlus()">+</button></div></div>`;
-if(plus)h+=`<div class="card"><p>How much money do you have?</p><input id="cash" type="number" min="0" inputmode="decimal" placeholder="Amount" aria-label="Amount"><select id="cur" aria-label="Currency"><option value="DH">Dirhams (DH)</option><option value="USD">Dollars ($)</option></select><button onclick="setCash()">Save</button></div>`;
-if(!S.goals.length)h+='<p>Your pocket is empty. Add the first thing you want to buy.</p>';
-S.goals.forEach((g,i)=>{const done=g.saved>=g.price,d=g.date?Math.ceil((new Date(g.date+'T23:59')-Date.now())/864e5)-1:null;
-h+=`<div class="card ${done?'ready':''}"><h2 style="margin-top:0">${esc(g.what)}</h2>
-<progress max="${g.price}" value="${g.saved}"></progress><p>${g.saved} of ${g.price} DH${d===null?'':d>0?`, ${d} days left`:d===0?', buy day is today':', buy date passed'}</p>
-${g.where?`<p>Buy it at <a target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent(g.what+' '+g.where)}">${esc(g.where)}</a></p>`:''}
-${done?'<p><strong>You have enough. Time to buy it!</strong></p>':`<div class="row"><input id="m${i}" type="number" min="1" inputmode="decimal" placeholder="Amount" aria-label="Amount to add"><button onclick="add(${i})">Add money</button></div>`}
-<button class="alt" onclick="del(${i})">${pick===i?'Tap again to remove':'Remove goal'}</button></div>`});
-h+=`<h2>New goal</h2><div class="card"><input id="what" placeholder="What do you want to buy?" aria-label="Item"><input id="price" type="number" min="1" placeholder="Price in DH" aria-label="Price"><input id="where" placeholder="Website or store" aria-label="Store"><p style="margin-top:10px">When do you want to buy it?</p><input id="date" type="date" aria-label="Buy date"><button onclick="goal()">Save goal</button></div>`}
-a.innerHTML=h}
-function googleButton(){const b=$('gbtn');if(!b||!GOOGLE_CLIENT_ID||!window.google)return;google.accounts.id.initialize({client_id:GOOGLE_CLIENT_ID,callback:signedIn});google.accounts.id.renderButton(b,{theme:'outline',size:'large',text:'continue_with',locale:'en'})}
-function signedIn(res){const part=res.credential.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'),u=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(part),c=>c.charCodeAt(0))));S.user=u.given_name||u.name||u.email;S.google=u.sub;S.os=/iPhone|iPad/.test(navigator.userAgent)?'ios':'and';beep(880);save();render()}
-function mode(m){S.mode=m;beep();save();render();remind()}
-function go(v){view=v;beep(520);render()}
-function flip(k){S[k]=!S[k];beep();save();render()}
-function out(){if(window.google)google.accounts.id.disableAutoSelect();S.user=S.mode=null;view='home';save();render()}
-function goal(){const what=$('what').value.trim(),price=+$('price').value;if(!what||!(price>0))return toast('Add the item and its price.');S.goals.push({what,price,where:$('where').value.trim(),date:$('date').value,saved:0});beep();save();render();toast('Goal saved.')}
-function add(i){const v=+$('m'+i).value,g=S.goals[i];if(!(v>0))return toast('Enter an amount above 0.');g.saved+=v;S.cash.DH+=v;save();render();if(g.saved>=g.price){[660,880,1100].forEach((f,n)=>setTimeout(()=>beep(f),n*150));toast(`You saved enough for ${g.what}!`)}else{beep(880);toast('Money added.')}}
-function del(i){if(pick!==i){pick=i}else{S.goals.splice(i,1);pick=null;save()}render()}
-function remind(){if(!S.user||!S.mode)return;const g=S.goals.find(g=>g.saved>=g.price)||S.goals[0];if(g)toast(g.saved>=g.price?`Ready to buy: ${g.what}`:`Remember, you are saving for ${g.what}.`)}
-if(!S.google){S.user=S.mode=null}delete S.accounts;save();
-render();remind();
+  document.documentElement.dataset.theme = S.dark ? 'dark' : 'light';
+  document.body.className = S.os + (S.hq ? ' hq' : '');
+  const a = $('app');
+
+  if(!S.user){
+    a.innerHTML = `
+      <h1>Pocket</h1>
+      <p>Save for the thing you want. We remember it for you.</p>
+      <div class="card">
+        <nav style="margin-bottom:10px">
+          <button class="${authTab==='signin'?'':'alt'}" onclick="setAuthTab('signin')">Sign in</button>
+          <button class="${authTab==='signup'?'':'alt'}" onclick="setAuthTab('signup')">Create account</button>
+        </nav>
+        <input id="authEmail" type="email" placeholder="Email address" aria-label="Email">
+        <input id="authPass" type="password" placeholder="Password" aria-label="Password">
+        ${authMsg ? `<p class="${authOk?'ok':'err'}">${esc(authMsg)}</p>` : ''}
+        <button onclick="handleAuth()">${authTab==='signin'?'Sign in':'Create account'}</button>
+        <div class="sep">— or —</div>
+        <div id="gbtn"></div>
+        ${GOOGLE_CLIENT_ID ? '' : `<button class="google" onclick="loginGoogle()">Continue with Google</button>`}
+        <button class="apple" onclick="loginApple()">Continue with Apple</button>
+        <button class="alt" onclick="guest()">Skip & test Pocket now</button>
+      </div>`;
+    googleButton();
+    return;
+  }
+
+  let h = `<nav><button class="${view==='home'?'':'alt'}" onclick="go('home')">My pocket</button><button class="${view==='set'?'':'alt'}" onclick="go('set')">Settings</button></nav>`;
+
+  if(view === 'set'){
+    h += `<h2>Settings</h2><div class="card">
+      <p style="margin-bottom:8px">Signed in as: <strong>${esc(S.user)}</strong></p>
+      ${[['dark','Dark screen'],['hq','High quality effects'],['sound','Sound']].map(([k,n])=>`<label>${n}<input type="checkbox" ${S[k]?'checked':''} onchange="flip('${k}')"></label>`).join('')}
+    </div>
+    <button class="alt" onclick="out()">Sign out</button>`;
+  } else {
+    h += `<div class="pocket"><div>In your pocket<b>${S.cash.DH.toLocaleString('en-US')} DH</b>${S.cash.USD?`<b>$${S.cash.USD.toLocaleString('en-US')}</b>`:''}<button class="plus" aria-label="Enter your money" aria-expanded="${plus}" onclick="openPlus()">+</button></div></div>`;
+    if(plus){
+      h += `<div class="card">
+        <p>How much money do you have?</p>
+        <input id="cash" type="number" min="0" inputmode="decimal" placeholder="Amount" aria-label="Amount">
+        <select id="cur" aria-label="Currency">
+          <option value="DH">Dirhams (DH)</option>
+          <option value="USD">Dollars ($)</option>
+        </select>
+        <button onclick="setCash()">Save</button>
+      </div>`;
+    }
+    if(!S.goals.length) h += '<p>Your pocket is empty. Add the first thing you want to buy.</p>';
+    S.goals.forEach((g,i)=>{
+      const done = g.saved >= g.price, d = g.date ? Math.ceil((new Date(g.date+'T23:59')-Date.now())/864e5)-1 : null;
+      h += `<div class="card ${done?'ready':''}">
+        <h2 style="margin-top:0">${esc(g.what)}</h2>
+        <progress max="${g.price}" value="${g.saved}"></progress>
+        <p>${g.saved} of ${g.price} DH${d===null?'':d>0?`, ${d} days left`:d===0?', buy day is today':', buy date passed'}</p>
+        ${g.where?`<p>Buy it at <a target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent(g.what+' '+g.where)}">${esc(g.where)}</a></p>`:''}
+        ${done?'<p><strong>You have enough. Time to buy it!</strong></p>':`<div class="row"><input id="m${i}" type="number" min="1" inputmode="decimal" placeholder="Amount" aria-label="Amount to add"><button onclick="add(${i})">Add money</button></div>`}
+        <button class="alt" onclick="del(${i})">${pick===i?'Tap again to remove':'Remove goal'}</button>
+      </div>`;
+    });
+    h += `<h2>New goal</h2><div class="card">
+      <input id="what" placeholder="What do you want to buy?" aria-label="Item">
+      <input id="price" type="number" min="1" placeholder="Price in DH" aria-label="Price">
+      <input id="where" placeholder="Website or store" aria-label="Store">
+      <p style="margin-top:10px">When do you want to buy it?</p>
+      <input id="date" type="date" aria-label="Buy date">
+      <button onclick="goal()">Save goal</button>
+    </div>`;
+  }
+  a.innerHTML = h;
+}
+
+function googleButton(){
+  const b = $('gbtn');
+  if(!b || !GOOGLE_CLIENT_ID || !window.google) return;
+  google.accounts.id.initialize({ client_id: GOOGLE_CLIENT_ID, callback: signedIn });
+  google.accounts.id.renderButton(b, { theme: 'outline', size: 'large', text: 'continue_with', locale: 'en' });
+}
+function signedIn(res){
+  const part = res.credential.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');
+  const u = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(part), c => c.charCodeAt(0))));
+  S.user = u.given_name || u.name || u.email; S.email = u.email; S.mode = 'web';
+  beep(880); save(); render();
+}
+function go(v){ view = v; beep(520); render(); }
+function flip(k){ S[k] = !S[k]; beep(); save(); render(); }
+function out(){ if(window.google) google.accounts.id.disableAutoSelect(); S.user = null; S.mode = null; view = 'home'; save(); render(); }
+function goal(){
+  const what = $('what').value.trim(), price = +$('price').value;
+  if(!what || !(price > 0)) return toast('Add the item and its price.');
+  S.goals.push({ what, price, where: $('where').value.trim(), date: $('date').value, saved: 0 });
+  beep(); save(); render(); toast('Goal saved.');
+}
+function add(i){
+  const v = +$('m'+i).value, g = S.goals[i];
+  if(!(v > 0)) return toast('Enter an amount above 0.');
+  g.saved += v; S.cash.DH += v; save(); render();
+  if(g.saved >= g.price){ [660,880,1100].forEach((f,n) => setTimeout(() => beep(f), n*150)); toast(`You saved enough for ${g.what}!`); }
+  else { beep(880); toast('Money added.'); }
+}
+function del(i){ if(pick !== i){ pick = i; } else { S.goals.splice(i,1); pick = null; save(); } render(); }
+function remind(){ if(!S.user) return; const g = S.goals.find(g => g.saved >= g.price) || S.goals[0]; if(g) toast(g.saved >= g.price ? `Ready to buy: ${g.what}` : `Remember, you are saving for ${g.what}.`); }
+
+render();
+remind();
 </script>
 <script src="https://accounts.google.com/gsi/client" async onload="googleButton()"></script>
 </body>
